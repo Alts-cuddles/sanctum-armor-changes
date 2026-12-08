@@ -38,6 +38,17 @@ export const ARMOR_PATTERNS = [
   ["dragoonplating", P.flak],
   ["flak", P.flak],
   ["metalgear", P.metalgear],
+  // SOF-45 ACPAs (sanctum-sof45 "ACPAs" folder). Each is mapped to the ACPA Shell listed in its SOF 2045 / Interface RED v5
+  // stat block (pg. 138-142). "Sewer Rat" has a Salvaged shell, which has no matching rule, so it is not listed.
+  ["boris", P.heavyMetalgear],
+  ["shindaioni", P.heavyMetalgear],
+  ["neostandard", P.lightMetalgear],
+  ["neoguardian", P.lightMetalgear],
+  ["nyx", P.lightMetalgear],
+  ["grasshopper", P.lightMetalgear],
+  ["commando", P.hybridMetalgear],
+  ["magus", P.hybridMetalgear],
+  ["bombardier", P.metalgear],
 ];
 
 export function compactArmorName(name) {

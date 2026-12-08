@@ -68,6 +68,27 @@ its own name rule whenever that hit lands and CPR's Interpose Shield HP did not 
 Charged is read from the flags saved on the damage card when it was rolled (`flags.world.isTechWeapon` and
 `flags.world.isCharged` of the weapon), not from the weapon's current toggle. Without CPR Hooks nothing changes.
 
+## SOF-45 ACPAs (1.0.6)
+The ACPA items in the SOF-45 module ("ACPAs" folder) are matched by name like every other armor and use the rules of the
+ACPA Shell listed in their SOF 2045 / Interface RED Volume 5 stat block (pg. 138-142):
+
+| ACPA (item name) | Body SP (item) | Shell (book) | Rules used |
+|---|---|---|---|
+| Boris | 19 | Heavy Metalgear | Heavy Metalgear |
+| Shin DaiOni | 19 | Heavy Metalgear | Heavy Metalgear |
+| Neo Standard | 16 | Light Metalgear | Light Metalgear |
+| Neo Guardian | 16 | Light Metalgear | Light Metalgear |
+| Nyx | 16 | Light Metalgear | Light Metalgear |
+| Grasshopper | 15 | Light Metalgear | Light Metalgear |
+| Commando | 17 | Hybrid Metalgear | Hybrid |
+| Magus | 17 | Hybrid Metalgear | Hybrid |
+| Bombardier | 18 | Metalgear | Metalgear |
+| "Sewer Rat" | 14 | Salvaged | none (normal CPR armor) |
+
+The ACPA names are checked after all the armor-type names, so a name that also contains an armor type (e.g. "Boris Hybrid
+Metalgear") keeps that armor type's rules. The item's Head SP field holds the ACPA's HP (the item text says so); only the
+Body SP is armor.
+
 ## Install
 Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and enable it in the world.
 
@@ -75,6 +96,6 @@ Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and
 `node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study), `node tests/hooks-test.mjs`, `node tests/prompt-test.mjs` and `node tests/sheet-test.mjs`.
 
 ## Changelog
-- 1.0.6: charged Tech shots ignore the shield SP but still ablate the shield. The shield ablates when the damage beats the shield's own SP, even if the combined SP is not beaten (no damage, armor not ablated). Both ablate only when the combined SP is beaten.
+- 1.0.6: SOF-45 ACPAs use the rules of their ACPA Shell. Charged Tech shots ignore the shield SP but still ablate the shield. The shield ablates when the damage beats the shield's own SP, even if the combined SP is not beaten (no damage, armor not ablated). Both ablate only when the combined SP is beaten.
 - 1.0.5: "Has a shield" toggle on CPR's damage prompt; adds the SP of an equipped shield armor (CPR's `system.isShield`). Shield SP/Ablation fields on the armor sheet for shields; the shield ablates on penetrating hits.
 - 1.0.4: armor names match anywhere in the item name, most specific first.

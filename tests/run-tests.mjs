@@ -715,6 +715,60 @@ await test("charged Tech: no worn armor -> shield SP ignored, full damage, shiel
   assert.equal(c.hpReduction, 20); assert.equal(bodyAbl(s), 1);
 });
 
+// ---- SOF-45 ACPAs: mapped to the ACPA Shell in their SOF 2045 stat block -------------------------------------
+await test("ACPA names map to their Shell's armor rule; loose names; Sewer Rat (Salvaged shell) unmapped", () => {
+  assert.equal(armorProfile("Boris").key, "heavyMetalgear");
+  assert.equal(armorProfile("Shin DaiOni").key, "heavyMetalgear");
+  assert.equal(armorProfile("shin-daioni").key, "heavyMetalgear");
+  assert.equal(armorProfile("Neo Standard").key, "lightMetalgear");
+  assert.equal(armorProfile("Neo Guardian").key, "lightMetalgear");
+  assert.equal(armorProfile("Nyx").key, "lightMetalgear");
+  assert.equal(armorProfile("Grasshopper").key, "lightMetalgear");
+  assert.equal(armorProfile("Commando").key, "hybridMetalgear");
+  assert.equal(armorProfile("Magus").key, "hybridMetalgear");
+  assert.equal(armorProfile("Bombardier").key, "metalgear");
+  assert.equal(armorProfile("Boris (ACPA)").key, "heavyMetalgear");
+  assert.equal(armorProfile('"Sewer Rat"'), null);
+  assert.equal(armorProfile("Sewer Rat"), null);
+  // explicit armor words still win over an ACPA name
+  assert.equal(armorProfile("Boris Hybrid Metalgear").key, "hybridMetalgear");
+  assert.equal(armorProfile("Commando Flak").key, "flak");
+  // unrelated armor is unchanged
+  assert.equal(armorProfile("Kevlar (Body)"), null);
+  assert.equal(armorProfile("Light Armorjack (Body)"), null);
+});
+await test("ACPA Boris (Heavy Metalgear shell): katana does not halve SP; first crit ignored once", async () => {
+  const a = armor("Boris", { body: 19 }); const t = new TestActor("ac1", [a]);
+  let c = await hit(t, { ...KATANA, total: 21 }); assert.equal(c.hpReduction, 2); assert.equal(c.ignoreArmorPercent, 0);
+  const b = armor("Boris", { body: 19 }); const t2 = new TestActor("ac1b", [b]);
+  c = await hit(t2, { ...PISTOL, total: 24, crit: true }); assert.equal(c.bonusDamage, 0);
+  c = await hit(t2, { ...PISTOL, total: 24, crit: true }); assert.equal(c.bonusDamage, 5);
+});
+await test("ACPA Neo Standard / Grasshopper (Light Metalgear shell): -1 after armor when penetrated", async () => {
+  const a = armor("Neo Standard", { body: 16 }); const t = new TestActor("ac2", [a]);
+  const c = await hit(t, { ...PISTOL, total: 20 }); assert.equal(c.hpReduction, 3); assert.equal(c.totalDamageReduction, 1);
+  const g = armor("Grasshopper", { body: 15 }); const t2 = new TestActor("ac2b", [g]);
+  const c2 = await hit(t2, { ...PISTOL, total: 20 }); assert.equal(c2.hpReduction, 4);
+});
+await test("ACPA Commando / Magus (Hybrid shell): -1 after armor; basic bullets don't ablate; melee/AP do", async () => {
+  const a = armor("Commando", { body: 17 }); const t = new TestActor("ac3", [a]);
+  let c = await hit(t, { ...PISTOL, total: 20 }); assert.equal(c.hpReduction, 2); assert.equal(bodyAbl(a), 0);
+  await hit(t, { ...KATANA, total: 12 }); assert.equal(bodyAbl(a), 1);
+  c = await hit(t, { ...AP, total: 20, ablation: 2 }); assert.equal(bodyAbl(a), 3);
+  const m = armor("Magus", { body: 17 }); const t2 = new TestActor("ac3b", [m]);
+  await hit(t2, { ...PISTOL, total: 20 }); assert.equal(bodyAbl(m), 0);
+});
+await test("ACPA Bombardier (Metalgear shell): katana does not halve SP; normal ablation", async () => {
+  const a = armor("Bombardier", { body: 18 }); const t = new TestActor("ac4", [a]);
+  const c = await hit(t, { ...KATANA, total: 20 }); assert.equal(c.hpReduction, 2); assert.equal(c.ignoreArmorPercent, 0);
+  const a2 = armor("Bombardier", { body: 18 });
+  await hit(new TestActor("ac4b", [a2]), { ...PISTOL, total: 20 }); assert.equal(bodyAbl(a2), 1);
+});
+await test("ACPA Sewer Rat (Salvaged shell): behaves as normal CPR armor", async () => {
+  const a = armor('"Sewer Rat"', { body: 14 }); const t = new TestActor("ac5", [a]);
+  const c = await hit(t, { ...KATANA, total: 20 }); assert.equal(c.hpReduction, 20 - 7); assert.equal(bodyAbl(a), 1);
+});
+
 let failed = 0;
 for (const [ok, name, err] of results) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `\n      ${err?.message}`}`);
