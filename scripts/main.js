@@ -1,6 +1,7 @@
 // Sanctum Armor Changes - Foundry v12 / Cyberpunk RED Core 0.92.4
 import { MODULE_ID, armorProfile } from "./rules.js";
 import { install, firstCritResetChange } from "./damage.js";
+import { installCritBlock } from "./crit.js";
 import { injectShieldToggle } from "./prompt.js";
 import { injectShieldSpFields } from "./sheet.js";
 
@@ -65,6 +66,13 @@ Hooks.once("ready", async () => {
         return id ? game.messages.get(id) : null;
       },
     });
+    // ACPAs can't suffer Critical Injuries: stop the sheet's "roll critical injury" for an actor wearing an ACPA.
+    try {
+      const { default: CPRActorSheet } = await import(route("actor/sheet/cpr-actor-sheet.js"));
+      if (!installCritBlock(CPRActorSheet)) console.warn(`${MODULE_ID} | CPR actor sheet has no _rollCriticalInjury; the ACPA critical injury rule is off.`);
+    } catch (e) {
+      console.warn(`${MODULE_ID} | could not install the ACPA critical injury rule`, e);
+    }
     console.log(`${MODULE_ID} | armor rules active (CPR ${game.system.version})`);
   } catch (e) {
     console.error(`${MODULE_ID} | failed to load CPR damage code; armor rules are off.`, e);

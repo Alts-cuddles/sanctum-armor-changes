@@ -92,11 +92,11 @@ class TestActor extends BaseActor {
 
 let nextId = 0;
 // `shield` marks the armor with CPR's own shield marker (system.isShield): { hp, body, head } = shield HP and the SP stored on the item.
-function armor(name, { body = 0, head = 0, bodyAbl = 0, headAbl = 0, shieldHp = 0, shield = null, equipped = true } = {}) {
+function armor(name, { body = 0, head = 0, bodyAbl = 0, headAbl = 0, shieldHp = 0, shield = null, equipped = true, effects = [] } = {}) {
   const flags = {};
   if (shield) { shieldHp = shield.hp ?? 10; body = shield.body ?? 0; head = shield.head ?? 0; }
   const it = {
-    id: `a${nextId += 1}`, name, type: "armor", flags,
+    id: `a${nextId += 1}`, name, type: "armor", flags, effects,
     system: { equipped: equipped ? "equipped" : "owned", isBodyLocation: !shield && body > 0, isHeadLocation: !shield && head > 0, isShield: shieldHp > 0,
       bodyLocation: { sp: body, ablation: bodyAbl }, headLocation: { sp: head, ablation: headAbl },
       shieldHitPoints: { value: shieldHp, max: shieldHp }, penalty: 0 },
@@ -767,6 +767,43 @@ await test("ACPA Bombardier (Metalgear shell): katana does not halve SP; normal 
 await test("ACPA Sewer Rat (Salvaged shell): behaves as normal CPR armor", async () => {
   const a = armor('"Sewer Rat"', { body: 14 }); const t = new TestActor("ac5", [a]);
   const c = await hit(t, { ...KATANA, total: 20 }); assert.equal(c.hpReduction, 20 - 7); assert.equal(bodyAbl(a), 1);
+});
+
+// ---- ACPA effect: martial arts never halves SP; shell rules stay with the name -----------------
+const ACPA_FX = () => [{ name: "ACPA", disabled: false }];
+await test("ACPA effect: martial arts does not halve SP (Salvaged-shell Sewer Rat, no name rule)", async () => {
+  const a = armor('"Sewer Rat"', { body: 14, effects: ACPA_FX() }); const t = new TestActor("fx1", [a]);
+  const c = await hit(t, { ...MARTIAL, total: 20 }); assert.equal(c.ignoreArmorPercent, 0); assert.equal(c.hpReduction, 6);
+  const plain = armor('"Sewer Rat"', { body: 14 });
+  const c2 = await hit(new TestActor("fx1b", [plain]), { ...MARTIAL, total: 20 }); assert.equal(c2.hpReduction, 13);
+});
+await test("ACPA effect + Light Metalgear shell (Grasshopper): martial arts not halved, shell's -1 still applies", async () => {
+  const a = armor("Grasshopper", { body: 15, effects: ACPA_FX() }); const t = new TestActor("fx2", [a]);
+  const c = await hit(t, { ...MARTIAL, total: 20 }); assert.equal(c.ignoreArmorPercent, 0); assert.equal(c.hpReduction, 4);
+});
+await test("name-only ACPA (Grasshopper, no ACPA effect): martial arts still halves SP (shell rules only)", async () => {
+  const a = armor("Grasshopper", { body: 15 }); const t = new TestActor("fx3", [a]);
+  const c = await hit(t, { ...MARTIAL, total: 20 }); assert.equal(c.ignoreArmorPercent, 50); assert.equal(c.hpReduction, 20 - 8 - 1);
+});
+await test("ACPA effect: other melee (katana) still halves SP; ranged unchanged", async () => {
+  const a = armor("Grasshopper", { body: 16, effects: ACPA_FX() });
+  const c = await hit(new TestActor("fx4", [a]), { ...KATANA, total: 20 }); assert.equal(c.ignoreArmorPercent, 50); assert.equal(c.hpReduction, 20 - 8 - 1);
+  const b = armor("Grasshopper", { body: 16, effects: ACPA_FX() });
+  const d = await hit(new TestActor("fx4b", [b]), { ...PISTOL, total: 20 }); assert.equal(d.hpReduction, 3);
+});
+await test("ACPA effect disabled: martial arts halves again; loose effect name counts", async () => {
+  const off = armor('"Sewer Rat"', { body: 14, effects: [{ name: "ACPA", disabled: true }] });
+  const c = await hit(new TestActor("fx5", [off]), { ...MARTIAL, total: 20 }); assert.equal(c.ignoreArmorPercent, 50);
+  const loose = armor('"Sewer Rat"', { body: 14, effects: [{ name: " acpa - marker", disabled: false }] });
+  const d = await hit(new TestActor("fx5b", [loose]), { ...MARTIAL, total: 20 }); assert.equal(d.ignoreArmorPercent, 0);
+});
+await test("ACPA effect: martial arts crit keeps CPR's critical bonus damage (neural feedback), no other change", async () => {
+  const a = armor('"Sewer Rat"', { body: 14, effects: ACPA_FX() });
+  const c = await hit(new TestActor("fx6", [a], { hp: 40 }), { ...MARTIAL, total: 20, crit: true }); assert.equal(c.ignoreArmorPercent, 0); assert.equal(c.hpReduction, 6 + 5);
+});
+await test("ACPA effect on a shielded ACPA: martial arts not halved for the combined SP", async () => {
+  const a = armor('"Sewer Rat"', { body: 14, effects: ACPA_FX() }); const sh = armor("Shield", { shield: { hp: 10, body: 4 } });
+  const c = await hit(new TestActor("fx7", [a, sh]), { ...MARTIAL, total: 20 }, { formData: { useShield: false, hasShield: true } }); assert.equal(c.hpReduction, 20 - 18);
 });
 
 let failed = 0;

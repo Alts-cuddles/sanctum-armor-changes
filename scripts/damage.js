@@ -1,7 +1,7 @@
 // Sanctum Armor Changes - wraps CPR 0.92.4's own damage path.
 // Dependencies are passed in so the same code runs in Foundry and in the Node tests.
 
-import { MODULE_ID, classifyAttack, planDamage, cprShieldStops, armorAblationFor, damagePenetrates, shieldSpOf } from "./rules.js";
+import { MODULE_ID, hasAcpaEffect, classifyAttack, planDamage, cprShieldStops, armorAblationFor, damagePenetrates, shieldSpOf } from "./rules.js";
 
 const TECH_FLAG_SCOPE = "world"; // Sanctum CPR Hooks "Has Tech Rebuild" -> flags.world.isTechWeapon
 
@@ -152,6 +152,7 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
           name: a.name,
           sp: await origCalc.call(ActorUtils, a, location, true),
           firstCritUsed: !!a.getFlag?.(MODULE_ID, "firstCritUsed"),
+          isAcpa: hasAcpaEffect(a),
         });
       }
       const shield = shields.length

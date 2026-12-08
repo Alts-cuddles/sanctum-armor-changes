@@ -80,6 +80,31 @@ export function armorProfile(name) {
   return null;
 }
 
+/**
+ * ACPA marker: an armor counts as an ACPA when it carries an Active Effect named "ACPA" (loose match, so
+ * "ACPA", "acpa", "ACPA - Marker" all count). This is separate from armorProfile(), which maps the shell rules
+ * from the item name. A disabled effect does not count, so the GM can switch the ACPA rules off by disabling it.
+ * @param {object} item  armor item (Foundry Item; effects can be a Collection or an Array)
+ */
+export function hasAcpaEffect(item) {
+  const effects = item?.effects;
+  if (!effects) return false;
+  for (const e of Array.from(effects.contents ?? effects)) {
+    if (e && !e.disabled && compactArmorName(e.name).includes("acpa")) return true;
+  }
+  return false;
+}
+
+/** Is this actor wearing (equipped) armor that carries the ACPA effect? */
+export function actorWearsAcpa(actor) {
+  if (!actor || typeof actor.getEquippedArmors !== "function") return false;
+  try {
+    return ["body", "head"].some((loc) => (actor.getEquippedArmors(loc) ?? []).some(hasAcpaEffect));
+  } catch (e) {
+    return false;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Attack classification from what CPR puts on the damage roll.       */
 /* ------------------------------------------------------------------ */
@@ -132,7 +157,7 @@ export function classifyAttack(info, cardAmmoVariety = "", cardTitle = "") {
 
 /**
  * @param {object} p
- * @param {Array<{id:string, name:string, sp:number, firstCritUsed?:boolean}>} p.armors  equipped armors at the hit location, sp = current SP incl. ablation (CPR order)
+ * @param {Array<{id:string, name:string, sp:number, firstCritUsed?:boolean, isAcpa?:boolean}>} p.armors  equipped armors at the hit location, sp = current SP incl. ablation (CPR order)
  * @param {object} p.attack  classifyAttack() result
  * @param {object} p.args  { damage, bonusDamage, ablation, ammoVariety, ignoreArmorPercent, ignoreBelowSP }
  * @param {object|null} p.shield  { hp } of the shield CPR would use, or null
@@ -176,6 +201,13 @@ export function planDamage({ armors, attack, args, shield = null, useShield = fa
     plan.spBoosts[governing.id] = (plan.spBoosts[governing.id] || 0) + shieldSp;
     governing.effectiveSp += shieldSp;
     plan.notes.push(`Shield: +${shieldSp} SP`);
+  }
+
+  // ACPA (effect, not name): martial arts attacks never halve the SP of an ACPA (SOF 2045: "Martial Arts Attacks
+  // and Special Moves don't halve an ACPA's SP"), whatever the shell rules say.
+  if (governing.isAcpa && attack.known && attack.weaponType === "martialArts" && plan.ignoreArmorPercent > 0) {
+    plan.ignoreArmorPercent = 0;
+    plan.notes.push(`${governing.name}: ACPA, martial arts doesn't halve SP`);
   }
 
   const profile = governing.profile;

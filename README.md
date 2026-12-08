@@ -89,13 +89,30 @@ The ACPA names are checked after all the armor-type names, so a name that also c
 Metalgear") keeps that armor type's rules. The item's Head SP field holds the ACPA's HP (the item text says so); only the
 Body SP is armor.
 
+### The "ACPA" effect (1.0.6)
+The shell rules above come from the item **name**. The ACPA-only rules come from an **Active Effect named "ACPA"** on the
+worn armor (the SOF-45 module, 1.1.2+, puts it on all 10 ACPAs; the match on the effect name is loose and a disabled
+effect doesn't count, so disabling it switches these rules off for that armor):
+- **Martial arts never halves an ACPA's SP** (SOF 2045: "Martial Arts Attacks and Special Moves don't halve an ACPA's SP"),
+  even when the shell rules would otherwise allow it (e.g. Light Metalgear). Other melee, ranged and Tech rules are unchanged.
+  This applies to the CPR "Martial Arts" weapon type; unarmed attacks are not martial arts.
+- **ACPAs cannot suffer Critical Injuries.** CPR 0.92.4 never rolls an injury while applying damage; the injury is rolled
+  from the "roll critical injury" button on the actor sheet. For an actor wearing (equipped) armor with the ACPA effect,
+  that button shows a short notice and does nothing. Dragging an injury onto the actor by hand still works (GM override).
+- **Critical bonus damage is kept.** The book replaces the injury with "5 damage directly to their HP due to neural feedback"
+  (0 for FBC pilots), which is what CPR's critical bonus damage already does (it skips armor), so the bonus damage is applied
+  as usual. Heavy Metalgear's "first critical" rule still comes from the name.
+- An ACPA that only matches by **name** (no ACPA effect, e.g. an older copy) gets the shell rules only. Add the effect to old
+  copies with the "Add ACPA Effect" macro.
+
 ## Install
 Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and enable it in the world.
 
 ## Tests
-`node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study), `node tests/hooks-test.mjs`, `node tests/prompt-test.mjs` and `node tests/sheet-test.mjs`.
+`node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study), `node tests/hooks-test.mjs`, `node tests/prompt-test.mjs`, `node tests/sheet-test.mjs` and `node tests/acpa-test.mjs`.
 
 ## Changelog
+- 1.0.6 (also): armor with an Active Effect named "ACPA" is never halved by martial arts, and its wearer can't roll Critical Injuries from the sheet (critical bonus damage stays). Name-only ACPAs get the shell rules only.
 - 1.0.6: SOF-45 ACPAs use the rules of their ACPA Shell. Charged Tech shots ignore the shield SP but still ablate the shield. The shield ablates when the damage beats the shield's own SP, even if the combined SP is not beaten (no damage, armor not ablated). Both ablate only when the combined SP is beaten.
 - 1.0.5: "Has a shield" toggle on CPR's damage prompt; adds the SP of an equipped shield armor (CPR's `system.isShield`). Shield SP/Ablation fields on the armor sheet for shields; the shield ablates on penetrating hits.
 - 1.0.4: armor names match anywhere in the item name, most specific first.
