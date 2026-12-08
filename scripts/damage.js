@@ -25,6 +25,8 @@ export function describeDamageRoll(cprRoll, actor) {
     itemName: item?.name ?? cprRoll.rollTitle ?? null,
     ammoName,
     isTech: !!item?.getFlag?.(TECH_FLAG_SCOPE, "isTechWeapon"),
+    // Sanctum CPR Hooks "Charged" toggle, snapshotted when the damage card is posted (roll time), not read later.
+    isCharged: !!item?.getFlag?.(TECH_FLAG_SCOPE, "isCharged"),
   };
 }
 
@@ -164,6 +166,8 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
       let shieldSp = 0;
       let shieldItem = null;
       let shieldLoc = "body";
+      // Charged Tech shot (CPR Hooks Tech & Power): ignores the shield completely (no shield SP), but the shield still ablates.
+      const chargedTech = ctx?.info?.isTech === true && ctx?.info?.isCharged === true;
       if (hasShield && !cprShieldStops({ args, shield, useShield })) {
         for (const s of shields) {
           if (armors.some((a) => a.id === s.id)) continue;
@@ -172,8 +176,10 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
         }
       }
 
-      plan = planDamage({ armors: armorData, attack, args, shield, useShield, shieldSp: armors.length ? shieldSp : 0 });
-      if (shieldSp > 0 && armors.length === 0) {
+      // SP the shield adds to the hit: none for a charged Tech shot.
+      const shieldSpUsed = chargedTech ? 0 : shieldSp;
+      plan = planDamage({ armors: armorData, attack, args, shield, useShield, shieldSp: armors.length ? shieldSpUsed : 0 });
+      if (shieldSpUsed > 0 && armors.length === 0) {
         // No worn armor at this location: CPR reads the shield armor as the only armor for its SP lookup (see below).
         shieldCarrier = { item: shieldItem, loc: shieldLoc, sp: shieldSp };
         plan.notes.push(`Shield: ${shieldItem.name} gives ${shieldSp} SP (no worn armor)`);
@@ -183,7 +189,13 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
       // greater than the shield SP (CPR penetrates only when damage > SP), after the same halving CPR applies to SP.
       // This is independent of whether the combined SP (armor + shield) is beaten: the actor and the worn armor are
       // only affected when the combined SP is beaten (CPR's normal flow). The shield follows its own name-matched rule.
-      if (shieldSp > 0 && shieldItem) {
+      if (shieldItem && chargedTech) {
+        // Charged Tech shot: the shield ablates whenever the hit lands (Interpose Shield HP did not stop it), even if no damage
+        // goes through; still by the shield's own name-matched rule.
+        const amount = armorAblationFor(shieldItem.name, attack, Number(args.ablation) || 0);
+        if (amount > 0) shieldAblation = { item: shieldItem, loc: shieldLoc, amount };
+        plan.notes.push(`Charged Tech shot: shield ignored${amount > 0 ? ", shield ablates" : ""}`);
+      } else if (shieldSp > 0 && shieldItem) {
         const cardAblation = Number(args.ablation) || 0;
         const beatsShield = damagePenetrates({ sp: shieldSp, damage, ignoreArmorPercent: plan.ignoreArmorPercent, ignoreBelowSP });
         const amount = beatsShield ? armorAblationFor(shieldItem.name, attack, cardAblation) : 0;

@@ -61,6 +61,13 @@ The shield follows its own name-matched Armor Changes rule, otherwise normal CPR
 below 0. Armor house rules that stop ablation (e.g. Heavy Armorjack vs non-AP) apply to the worn armor only. CPR's own
 shield HP step ("Interpose Shield") is untouched: if it stops the hit, no SP is added and the shield SP does not ablate.
 
+Charged Tech shot (1.0.6): if the damage card was rolled with a Tech weapon whose Sanctum CPR Hooks "Charged" toggle
+was on, the shield is ignored completely: no shield SP is added, and the armor alone takes the hit as it normally would
+against a charged shot (CPR Hooks' half-armor and all armor house rules and armor ablation). The shield still ablates by
+its own name rule whenever that hit lands and CPR's Interpose Shield HP did not stop it, even if no damage goes through.
+Charged is read from the flags saved on the damage card when it was rolled (`flags.world.isTechWeapon` and
+`flags.world.isCharged` of the weapon), not from the weapon's current toggle. Without CPR Hooks nothing changes.
+
 ## Install
 Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and enable it in the world.
 
@@ -68,6 +75,6 @@ Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and
 `node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study), `node tests/hooks-test.mjs`, `node tests/prompt-test.mjs` and `node tests/sheet-test.mjs`.
 
 ## Changelog
-- 1.0.6: the shield ablates when the damage beats the shield's own SP, even if the combined SP is not beaten (no damage, armor not ablated). Both ablate only when the combined SP is beaten.
+- 1.0.6: charged Tech shots ignore the shield SP but still ablate the shield. The shield ablates when the damage beats the shield's own SP, even if the combined SP is not beaten (no damage, armor not ablated). Both ablate only when the combined SP is beaten.
 - 1.0.5: "Has a shield" toggle on CPR's damage prompt; adds the SP of an equipped shield armor (CPR's `system.isShield`). Shield SP/Ablation fields on the armor sheet for shields; the shield ablates on penetrating hits.
 - 1.0.4: armor names match anywhere in the item name, most specific first.

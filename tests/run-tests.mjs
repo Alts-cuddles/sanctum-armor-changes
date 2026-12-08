@@ -173,6 +173,9 @@ weapon("rifle", "Assault Rifle", { isRanged: true, weaponType: "assaultRifle" },
 weapon("apRifle", "Assault Rifle", { isRanged: true, weaponType: "assaultRifle" });
 weapon("bow", "Bow", { isRanged: true, weaponType: "bow" });
 weapon("techRifle", "Tech Rifle", { isRanged: true, weaponType: "assaultRifle" }, { world: { isTechWeapon: true } });
+const chargedFlags = { world: { isTechWeapon: true, isCharged: true } };
+weapon("techCharged", "Tech Rifle", { isRanged: true, weaponType: "assaultRifle" }, chargedFlags);
+weapon("chargedNotTech", "Rifle", { isRanged: true, weaponType: "assaultRifle" }, { world: { isCharged: true } });
 
 const PISTOL = { itemId: "pistol", weaponType: "heavyPistol", ammoType: "basic", ammoVariety: "heavyPistol" };
 const AP = { itemId: "apPistol", weaponType: "heavyPistol", ammoType: "armorPiercing", ammoVariety: "heavyPistol" };
@@ -645,6 +648,71 @@ await test("shield: body SP ablated down to 0 stays 0 on head hits (no head fall
   const s2 = armor("Riot Shield", { shield: { body: 5 } });
   await hit(new TestActor("sh11b", [s2]), { ...PISTOL, total: 20 }, { formData: SHIELD_OFF });
   assert.equal(bodyAbl(s2), 0);
+});
+
+// ---- charged Tech shot (Sanctum CPR Hooks Tech & Power "Charged") ignores the shield but the shield still ablates ----
+await test("charged Tech: shield SP not added; armor alone takes the hit (half armor 50%); shield still ablates", async () => {
+  const a = armor("Kevlar (Body)", { body: 11 }); const s = armor("Riot Shield", { shield: { body: 4 } });
+  const c = await hit(new TestActor("ct1", [a, s]), { itemId: "techCharged", weaponType: "assaultRifle", ammoType: "basic", ammoVariety: "rifle", iap: 50, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(c.hpReduction, 14); // armor halved: round(5.5) = 6 -> 20 - 6; shield not added (with shield: combined 15 -> 8 -> 12)
+  assert.equal(bodyAbl(a), 1); assert.equal(bodyAbl(s), 1);
+  // same shot, not charged: shield adds
+  const a2 = armor("Kevlar (Body)", { body: 11 }); const s2 = armor("Riot Shield", { shield: { body: 4 } });
+  const c2 = await hit(new TestActor("ct1b", [a2, s2]), { ...TECH, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(c2.hpReduction, 12); // not charged: shield 4 + armor 11 = 15, halved = 8 -> 12
+});
+await test("charged Tech: shield ablates even when no damage goes through (hit <= armor SP)", async () => {
+  const a = armor("Kevlar (Body)", { body: 11 }); const s = armor("Riot Shield", { shield: { body: 4 } });
+  const c = await hit(new TestActor("ct2", [a, s]), { itemId: "techCharged", weaponType: "assaultRifle", ammoType: "basic", ammoVariety: "rifle", iap: 50, total: 3 }, { formData: SHIELD_ON });
+  assert.equal(c.hpReduction, 0); assert.equal(bodyAbl(a), 0); assert.equal(bodyAbl(s), 1);
+});
+await test("charged Tech: toggle off -> shield untouched", async () => {
+  const a = armor("Kevlar (Body)", { body: 11 }); const s = armor("Riot Shield", { shield: { body: 4 } });
+  await hit(new TestActor("ct3", [a, s]), { itemId: "techCharged", weaponType: "assaultRifle", ammoType: "basic", ammoVariety: "rifle", iap: 50, total: 20 }, { formData: SHIELD_OFF });
+  assert.equal(bodyAbl(s), 0);
+});
+await test("charged Tech: snapshot at roll time; changing the weapon's Charged toggle after the roll does not change the card", async () => {
+  const roll = damageRoll({ itemId: "techCharged", weaponType: "assaultRifle", total: 20, iap: 50 });
+  const msg = await CPRChat.RenderRollCard(roll);
+  assert.equal(msg.getFlag(MODULE_ID, "attack").isCharged, true);
+  chargedFlags.world.isCharged = false; // toggled off after the roll
+  const a = armor("Kevlar (Body)", { body: 11 }); const s = armor("Riot Shield", { shield: { body: 4 } });
+  const target = new TestActor("ct4", [a, s]);
+  const attrs = { "data-action": "applyDamage", "data-scope": "local", "data-actor-id": target.id, "data-token-id": "",
+    "data-total-damage": "20", "data-bonus-damage": "0", "data-damage-location": "body", "data-damage-lethal": "true",
+    "data-ablation": "1", "data-ammo-variety": "", "data-ignore-armor-percent": "50", "data-ignore-below-sp": "" };
+  const el = { getAttribute: (k) => attrs[k], closest: () => ({ dataset: { messageId: msg.id } }) };
+  actorsList.push(target);
+  CPRDialog.showDialog = async (d) => Object.assign(d, SHIELD_ON);
+  const before = cards.length;
+  await CPRChat.damageApplication({ currentTarget: el, ctrlKey: false });
+  await flush();
+  assert.equal(cards.length, before + 1);
+  assert.equal(cards.at(-1).hpReduction, 14); // still treated as charged: shield ignored
+  chargedFlags.world.isCharged = true;
+});
+await test("charged Tech: isCharged without Tech flag, or CPR Hooks absent (no flags), behaves as before (shield adds)", async () => {
+  const a = armor("Kevlar (Body)", { body: 11 }); const s = armor("Riot Shield", { shield: { body: 4 } });
+  const c = await hit(new TestActor("ct5", [a, s]), { itemId: "chargedNotTech", weaponType: "assaultRifle", ammoType: "basic", ammoVariety: "rifle", iap: 50, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(c.hpReduction, 12); assert.equal(bodyAbl(s), 1); // combined 15 halved = 8
+  const a2 = armor("Kevlar (Body)", { body: 11 }); const s2 = armor("Riot Shield", { shield: { body: 4 } });
+  const c2 = await hit(new TestActor("ct5b", [a2, s2]), { itemId: undefined, weaponType: undefined, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(c2.hpReduction, 5); // no attack info: shield 4 + armor 11 = 15 -> 5
+});
+await test("charged Tech: CPR Interpose Shield HP stopping the hit -> shield SP ablation skipped", async () => {
+  const a = armor("Kevlar (Body)", { body: 11 }); const s = armor("Riot Shield", { shield: { hp: 30, body: 4 } });
+  const c = await hit(new TestActor("ct6", [a, s]), { itemId: "techCharged", weaponType: "assaultRifle", ammoType: "basic", ammoVariety: "rifle", iap: 50, total: 20 }, { formData: { useShield: true, hasShield: true } });
+  assert.equal(c.hpReduction, 0); assert.equal(bodyAbl(s), 0); assert.equal(bodyAbl(a), 0);
+});
+await test("charged Tech: shield's own name rule still applies (Heavy Armorjack shield vs basic ammo: no ablation)", async () => {
+  const a = armor("Kevlar (Body)", { body: 11 }); const s = armor("Heavy Armorjack Shield", { shield: { body: 4 } });
+  await hit(new TestActor("ct7", [a, s]), { itemId: "techCharged", weaponType: "assaultRifle", ammoType: "basic", ammoVariety: "rifle", iap: 50, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(s), 0);
+});
+await test("charged Tech: no worn armor -> shield SP ignored, full damage, shield ablates", async () => {
+  const s = armor("Riot Shield", { shield: { body: 4 } });
+  const c = await hit(new TestActor("ct8", [s]), { itemId: "techCharged", weaponType: "assaultRifle", ammoType: "basic", ammoVariety: "rifle", iap: 50, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(c.hpReduction, 20); assert.equal(bodyAbl(s), 1);
 });
 
 let failed = 0;
