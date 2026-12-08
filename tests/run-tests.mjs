@@ -197,7 +197,7 @@ async function test(name, fn) {
 const bodyAbl = (a) => a.system.bodyLocation.ablation;
 
 await test("names: normalization and list", () => {
-  assert.equal(normalizeArmorName("Metalgear® (Body)"), "metalgear");
+  assert.equal(normalizeArmorName("Metalgear® (Body)"), "metalgear body");
   assert.equal(armorProfile("Metalgear® (Head)").key, "metalgear");
   assert.equal(armorProfile("Medium Armorjack (Body)").key, "mediumArmorjack");
   assert.equal(armorProfile("Heavy Armorjack (Head)").key, "heavyArmorjack");
@@ -215,6 +215,34 @@ await test("names: normalization and list", () => {
   assert.equal(armorProfile("Light Armorjack (Body)"), null);
   assert.equal(armorProfile("Kevlar® (Body)"), null);
   assert.equal(armorProfile("Subdermal Armor"), null);
+});
+
+await test("names: substring, case, and spacing looseness", () => {
+  assert.equal(armorProfile("Militech Heavy Armorjack Mk2").key, "heavyArmorjack");
+  assert.equal(armorProfile("heavy armor jack").key, "heavyArmorjack");
+  assert.equal(armorProfile("HEAVY-ARMORJACK (Body)").key, "heavyArmorjack");
+  assert.equal(armorProfile("Kang Tao Light Metalgear").key, "lightMetalgear");
+  assert.equal(armorProfile("Light Metal Gear").key, "lightMetalgear");
+  assert.equal(armorProfile("Metalgear").key, "metalgear");
+  assert.equal(armorProfile("Arasaka Metal Gear II").key, "metalgear");
+  assert.equal(armorProfile("Hybrid Armorjack").key, "hybridMetalgear");
+  assert.equal(armorProfile("Militech Medium Armor Jack").key, "mediumArmorjack");
+  assert.equal(armorProfile("Heavy Sub-Dermal Plating").key, "heavyArmorjack");
+  assert.equal(armorProfile("Firebrand Bunker Gear").key, "fireBrandBunkerGear");
+  assert.equal(armorProfile("Fire Brand"), null);
+  assert.equal(armorProfile("FBBG").key, "fireBrandBunkerGear");
+});
+
+await test("names: overlaps resolve to the most specific pattern", () => {
+  assert.equal(armorProfile("Heavy Metalgear Mk3").key, "heavyMetalgear");
+  assert.equal(armorProfile("Dragoon Plating, Metalgear").key, "metalgear");
+  assert.equal(armorProfile("Metalgear Dragoon Plating").key, "metalgear");
+  assert.equal(armorProfile("Dragoon Plating").key, "flak");
+  assert.equal(armorProfile("Dragoon-Plating (Head)").key, "flak");
+  assert.equal(armorProfile("Hybrid Heavy Metalgear").key, "hybridMetalgear");
+  assert.equal(armorProfile("Hybrid Heavy Armorjack").key, "hybridMetalgear");
+  assert.equal(armorProfile("Light Armorjack (Body)"), null);
+  assert.equal(armorProfile("Armorjack"), null);
 });
 
 

@@ -2,7 +2,7 @@
   "id": "sanctum-armor-changes",
   "title": "Sanctum Armor Changes",
   "description": "Sanctum house rules for heavy armor in Cyberpunk RED, applied inside CPR's normal damage application from the damage card: ablation limits for Medium/Heavy Armorjack, Heavy Subdermal and Hybrid Metalgear; +10 SP against grenades, rockets and C9 for Flak, Dragoon Plating and Fire Brand Bunker Gear; -1 damage after armor for Light and Hybrid Metalgear; no half-armor from Tech and melee weapons for Metalgear, Dragoon Plating Metalgear and Heavy Metalgear; Heavy Metalgear ignores the damage of its first critical.",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "authors": [
     {
       "name": "Alts-cuddles",

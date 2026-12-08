@@ -15,11 +15,28 @@ CPR's damage card. No settings, no UI.
 | Any Hybrid (name contains "hybrid") | -1 damage after armor. Same ablation as Heavy Armorjack: AP bullets/arrows, melee, and explosives (AP or not). Non-AP bullets, arrows and shells do not ablate it. |
 | Heavy Metalgear | No half armor from Tech/melee. Its first critical's +5 bonus damage is ignored; the critical injury is still rolled as usual. Repairing the armor (ablation back to 0) restores this. |
 
-Names match case-insensitively, ignoring ®/™, punctuation and anything in parentheses, e.g. "Metalgear® (Body)".
+Armor is matched when its name appears **anywhere** in the item name, case-insensitively, ignoring
+spaces, hyphens and punctuation ("Armor Jack" = "Armorjack", "Metal Gear" = "Metalgear",
+"Firebrand Bunker Gear" = "Fire Brand Bunker Gear", "FBBG" = Fire Brand Bunker Gear).
+Overlaps use the most specific match, in this order:
+
+1. any "Hybrid" (wins even if another type is also in the name, e.g. "Hybrid Heavy Metalgear")
+2. Heavy Metalgear
+3. Light Metalgear
+4. Dragoon Plating **and** Metalgear (both in the name, either order) → Metalgear rules
+5. Heavy Armorjack, Heavy Subdermal
+6. Medium Armorjack
+7. Fire Brand Bunker Gear, FBBG
+8. Dragoon Plating (alone) → Flak rules
+9. Flak
+10. Metalgear
+
+Plain "Armorjack" (e.g. Light Armorjack) matches nothing.
+
 The armor that counts is the one CPR uses: the highest current SP at the hit location (head or body).
 
 ## Install
-Unzip `sanctum-armor-changes-1.0.3.zip` into `Data/modules/sanctum-armor-changes/` and enable it in the world.
+Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and enable it in the world.
 
 ## Tests
 `node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study) and `node tests/hooks-test.mjs`.

@@ -3,13 +3,13 @@
 export const MODULE_ID = "sanctum-armor-changes";
 
 /* ------------------------------------------------------------------ */
-/* Armor identification: one list, matched on the item name.          */
-/* Names are compared case-insensitively after removing ®/™, anything */
-/* in parentheses such as "(Body)" / "(Head)", and punctuation.       */
-/* So "Metalgear® (Body)" -> "metalgear" and                          */
-/* "Dragoon Plating, Metalgear" -> "dragoon plating metalgear".       */
-/* Any name whose normalized form contains "hybrid" uses Hybrid       */
-/* Metalgear rules.                                                   */
+/* Armor identification: matched on the item name.                    */
+/* Case-insensitive and loose on spaces, hyphens and punctuation:     */
+/* the name and each pattern are compared with all non-alphanumerics  */
+/* removed, so "Armor Jack" = "Armorjack", "Metal Gear" = "Metalgear",*/
+/* "Firebrand Bunker Gear" = "Fire Brand Bunker Gear". A pattern      */
+/* matches when it appears anywhere in the item name.                 */
+/* Overlaps resolve to the first (most specific) pattern below.       */
 /* ------------------------------------------------------------------ */
 
 const P = {
@@ -23,30 +23,36 @@ const P = {
   fireBrandBunkerGear: { key: "fireBrandBunkerGear", explosiveSpBonus: 10 },
 };
 
-export const ARMOR_NAMES = {
-  "medium armorjack": P.mediumArmorjack,
-  "heavy armorjack": P.heavyArmorjack,
-  "heavy subdermal": P.heavyArmorjack,
-  "heavy subdermal armor": P.heavyArmorjack,
-  "heavy subdermal plating": P.heavyArmorjack,
-  "flak": P.flak,
-  "dragoon plating": P.flak,
-  "light metalgear": P.lightMetalgear,
-  "metalgear": P.metalgear,
-  "dragoon plating metalgear": P.metalgear,
-  "metalgear dragoon plating": P.metalgear,
-  "hybrid metalgear": P.hybridMetalgear,
-  "heavy metalgear": P.heavyMetalgear,
-  "fire brand bunker gear": P.fireBrandBunkerGear,
-  "fbbg": P.fireBrandBunkerGear,
-};
+// Checked in this order; first match wins.
+// Each entry: [pattern, profile] or [patternA, patternB, profile] (both must appear).
+export const ARMOR_PATTERNS = [
+  ["hybrid", P.hybridMetalgear],
+  ["heavymetalgear", P.heavyMetalgear],
+  ["lightmetalgear", P.lightMetalgear],
+  ["dragoonplating", "metalgear", P.metalgear],
+  ["heavyarmorjack", P.heavyArmorjack],
+  ["heavysubdermal", P.heavyArmorjack],
+  ["mediumarmorjack", P.mediumArmorjack],
+  ["firebrandbunkergear", P.fireBrandBunkerGear],
+  ["fbbg", P.fireBrandBunkerGear],
+  ["dragoonplating", P.flak],
+  ["flak", P.flak],
+  ["metalgear", P.metalgear],
+];
 
+export function compactArmorName(name) {
+  return String(name ?? "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/** Spaced form (®/™ dropped, punctuation to single spaces). */
 export function normalizeArmorName(name) {
   return String(name ?? "")
     .normalize("NFKD")
     .toLowerCase()
     .replace(/[®™©]/g, "")
-    .replace(/\([^)]*\)/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -54,9 +60,13 @@ export function normalizeArmorName(name) {
 
 /** Rule profile for an armor item name, or null. */
 export function armorProfile(name) {
-  const n = normalizeArmorName(name);
-  if (n.includes("hybrid")) return P.hybridMetalgear;
-  return ARMOR_NAMES[n] ?? null;
+  const n = compactArmorName(name);
+  for (const entry of ARMOR_PATTERNS) {
+    const profile = entry[entry.length - 1];
+    const patterns = entry.slice(0, -1);
+    if (patterns.every((pat) => n.includes(pat))) return profile;
+  }
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
