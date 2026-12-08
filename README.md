@@ -49,11 +49,17 @@ It always starts **off** (and Ctrl-click, which skips the prompt, never adds it)
 target's equipped shields is added to the SP that CPR uses; with no equipped shield, nothing is added.
 Half-armor (melee/Tech) still halves the combined SP, shield included.
 
-Shield ablation: the shield ablates only when its SP was used **and** the damage got through the combined SP, which is
-when CPR ablates armor. The worn armor ablates exactly as before, so on a penetrating hit both can ablate. The shield
-follows its own name-matched Armor Changes rule if it has one, otherwise normal CPR ablation, and its current SP never
-goes below 0. CPR's own shield HP step ("Interpose Shield") is untouched: if it stops the hit, no SP is added and the
-shield SP does not ablate.
+Shield ablation (1.0.6): "beaten" means the damage is **greater than** the SP, as in CPR (damage equal to SP does not
+penetrate). With the toggle on, compare the hit damage with the shield's own SP and with the combined SP (worn armor +
+shield), both after any halving (half-armor halves the shield SP too):
+
+- damage <= shield SP: nothing ablates, no damage.
+- shield SP < damage <= combined SP: no damage to the actor, the shield ablates, the worn armor does not.
+- damage > combined SP: the actor takes damage as usual, and both the shield and the worn armor ablate.
+
+The shield follows its own name-matched Armor Changes rule, otherwise normal CPR ablation; its current SP never goes
+below 0. Armor house rules that stop ablation (e.g. Heavy Armorjack vs non-AP) apply to the worn armor only. CPR's own
+shield HP step ("Interpose Shield") is untouched: if it stops the hit, no SP is added and the shield SP does not ablate.
 
 ## Install
 Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and enable it in the world.
@@ -62,5 +68,6 @@ Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and
 `node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study), `node tests/hooks-test.mjs`, `node tests/prompt-test.mjs` and `node tests/sheet-test.mjs`.
 
 ## Changelog
+- 1.0.6: the shield ablates when the damage beats the shield's own SP, even if the combined SP is not beaten (no damage, armor not ablated). Both ablate only when the combined SP is beaten.
 - 1.0.5: "Has a shield" toggle on CPR's damage prompt; adds the SP of an equipped shield armor (CPR's `system.isShield`). Shield SP/Ablation fields on the armor sheet for shields; the shield ablates on penetrating hits.
 - 1.0.4: armor names match anywhere in the item name, most specific first.

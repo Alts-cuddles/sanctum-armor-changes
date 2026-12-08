@@ -179,19 +179,14 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
         plan.notes.push(`Shield: ${shieldItem.name} gives ${shieldSp} SP (no worn armor)`);
       }
 
-      // Shield ablation: only when the shield SP was used, and only if the damage gets through the combined SP
-      // (CPR ablates armor only when the damage penetrates). The shield follows its own name-matched Armor Changes rule.
+      // Shield ablation: when the shield SP was used and the damage "beats" the shield's own SP, i.e. the damage is
+      // greater than the shield SP (CPR penetrates only when damage > SP), after the same halving CPR applies to SP.
+      // This is independent of whether the combined SP (armor + shield) is beaten: the actor and the worn armor are
+      // only affected when the combined SP is beaten (CPR's normal flow). The shield follows its own name-matched rule.
       if (shieldSp > 0 && shieldItem) {
         const cardAblation = Number(args.ablation) || 0;
-        let penetrates;
-        if (armors.length) {
-          penetrates = plan.penetrates ?? damagePenetrates({
-            sp: plan.governing?.effectiveSp ?? 0, damage, ignoreArmorPercent: plan.ignoreArmorPercent, ignoreBelowSP,
-          });
-        } else {
-          penetrates = damagePenetrates({ sp: shieldSp, damage, ignoreArmorPercent: plan.ignoreArmorPercent, ignoreBelowSP });
-        }
-        const amount = penetrates ? armorAblationFor(shieldItem.name, attack, cardAblation) : 0;
+        const beatsShield = damagePenetrates({ sp: shieldSp, damage, ignoreArmorPercent: plan.ignoreArmorPercent, ignoreBelowSP });
+        const amount = beatsShield ? armorAblationFor(shieldItem.name, attack, cardAblation) : 0;
         if (amount > 0) shieldAblation = { item: shieldItem, loc: shieldLoc, amount };
       }
     } catch (e) {
