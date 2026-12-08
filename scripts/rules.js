@@ -126,8 +126,9 @@ export function classifyAttack(info, cardAmmoVariety = "", cardTitle = "") {
  * @param {object} p.args  { damage, bonusDamage, ablation, ammoVariety, ignoreArmorPercent, ignoreBelowSP }
  * @param {object|null} p.shield  { hp } of the shield CPR would use, or null
  * @param {boolean} p.useShield
+ * @param {number} [p.shieldSp]  SP of the "Has a shield" toggle (0 when the toggle is off or there is no shield); added to the SP of the governing worn armor
  */
-export function planDamage({ armors, attack, args, shield = null, useShield = false }) {
+export function planDamage({ armors, attack, args, shield = null, useShield = false, shieldSp = 0 }) {
   const plan = {
     ablation: args.ablation,
     ignoreArmorPercent: args.ignoreArmorPercent,
@@ -157,6 +158,15 @@ export function planDamage({ armors, attack, args, shield = null, useShield = fa
     }
   }
   plan.governing = governing;
+
+  // "Has a shield" toggle: its SP is added to the SP CPR uses. CPR uses the highest worn armor, so adding it to
+  // the governing armor raises that value by exactly the shield's SP. The armor rules below are unchanged.
+  if (shieldSp > 0) {
+    plan.spBoosts[governing.id] = (plan.spBoosts[governing.id] || 0) + shieldSp;
+    governing.effectiveSp += shieldSp;
+    plan.notes.push(`Shield: +${shieldSp} SP`);
+  }
+
   const profile = governing.profile;
   if (!profile) return plan;
 
@@ -167,28 +177,18 @@ export function planDamage({ armors, attack, args, shield = null, useShield = fa
   }
 
   // Ablation limits.
-  if (profile.ablateOnly === "rangedOrThrown" && attack.known && !attack.isRanged) {
-    plan.ablation = 0;
-    plan.notes.push(`${governing.name}: no ablation (not ranged/thrown)`);
-  } else if (profile.ablateOnly === "apOrMelee" && attack.known && !(attack.isAPBulletOrArrow || attack.isMelee || attack.isExplosive)) {
-    plan.ablation = 0;
-    plan.notes.push(`${governing.name}: no ablation (not AP bullet/arrow, melee, or explosive)`);
-  }
-
+  plan.ablation = armorAblationFor(governing.name, attack, plan.ablation, plan.notes);
   // Would CPR's shield step stop the hit entirely? (same test CPR uses)
-  const shieldStops =
-    useShield && shield && shield.hp > 0 &&
-    (!(args.ammoVariety === "grenade" || args.ammoVariety === "rocket") ||
-      shield.hp - Math.min(args.damage + args.bonusDamage, shield.hp) > 0);
+  const shieldStops = cprShieldStops({ args, shield, useShield });
 
   // Does the damage get through armor? (same arithmetic as CPR)
-  const sp = governing.effectiveSp;
-  const ignoreEntirely = sp < (Number(args.ignoreBelowSP) || 0);
-  let spAfter = sp;
-  if (plan.ignoreArmorPercent !== 0 && !ignoreEntirely) {
-    spAfter = Math.round(sp - sp * (plan.ignoreArmorPercent / 100));
-  }
-  const penetrates = ignoreEntirely || args.damage > spAfter;
+  const penetrates = damagePenetrates({
+    sp: governing.effectiveSp,
+    damage: args.damage,
+    ignoreArmorPercent: plan.ignoreArmorPercent,
+    ignoreBelowSP: args.ignoreBelowSP,
+  });
+  plan.penetrates = penetrates;
 
   if (profile.reduceAfterArmor && penetrates && !shieldStops) {
     plan.extraReduction = profile.reduceAfterArmor;
@@ -201,4 +201,56 @@ export function planDamage({ armors, attack, args, shield = null, useShield = fa
     plan.notes.push(`${governing.name}: first critical, bonus damage ignored`);
   }
   return plan;
+}
+
+/**
+ * Would CPR's own shield-HP step stop the hit entirely? (same test CPR uses in _applyDamage)
+ * When it does, SP never comes into play.
+ */
+export function cprShieldStops({ args, shield, useShield }) {
+  return !!(
+    useShield && shield && shield.hp > 0 &&
+    (!(args.ammoVariety === "grenade" || args.ammoVariety === "rocket") ||
+      shield.hp - Math.min(args.damage + args.bonusDamage, shield.hp) > 0)
+  );
+}
+
+/** Ablation limits of the Armor Changes rule matched by an armor name (unchanged ablation when it has no rule). */
+export function armorAblationFor(name, attack, ablation, notes = []) {
+  const profile = armorProfile(name);
+  if (profile?.ablateOnly === "rangedOrThrown" && attack.known && !attack.isRanged) {
+    notes.push(`${name}: no ablation (not ranged/thrown)`);
+    return 0;
+  }
+  if (profile?.ablateOnly === "apOrMelee" && attack.known && !(attack.isAPBulletOrArrow || attack.isMelee || attack.isExplosive)) {
+    notes.push(`${name}: no ablation (not AP bullet/arrow, melee, or explosive)`);
+    return 0;
+  }
+  return ablation;
+}
+
+/** Does the damage get through armor SP? (same arithmetic as CPR _applyDamage) */
+export function damagePenetrates({ sp, damage, ignoreArmorPercent, ignoreBelowSP }) {
+  const ignoreEntirely = sp < (Number(ignoreBelowSP) || 0);
+  let spAfter = sp;
+  if (ignoreArmorPercent !== 0 && !ignoreEntirely) {
+    spAfter = Math.round(sp - sp * (ignoreArmorPercent / 100));
+  }
+  return ignoreEntirely || damage > spAfter;
+}
+
+/**
+ * Shield SP of an armor marked as a shield: its existing body SP (system.bodyLocation.sp), current (minus its
+ * ablation) and including SP upgrades. One value for head and body hits. Only if the body SP was never set (stored as 0,
+ * with no ablation) and the hit is to the head, fall back to the head SP (minus head ablation), so items that only had a
+ * head SP still count. A shield whose body SP was ablated down to 0 stays at 0.
+ * @returns {Promise<{sp:number, loc:"body"|"head"}>}
+ */
+export async function shieldSpOf(item, location, calcSp) {
+  const body = Number(await calcSp(item, "body", true)) || 0;
+  const storedBody = Number(item?.system?.bodyLocation?.sp) || 0;
+  const bodyAblation = Number(item?.system?.bodyLocation?.ablation) || 0;
+  if (body > 0 || location !== "head" || storedBody > 0 || bodyAblation > 0) return { sp: body, loc: "body" };
+  const head = Number(await calcSp(item, "head", true)) || 0;
+  return head > 0 ? { sp: head, loc: "head" } : { sp: 0, loc: "body" };
 }

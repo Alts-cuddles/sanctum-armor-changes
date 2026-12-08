@@ -1,6 +1,8 @@
 // Sanctum Armor Changes - Foundry v12 / Cyberpunk RED Core 0.92.4
 import { MODULE_ID, armorProfile } from "./rules.js";
 import { install, firstCritResetChange } from "./damage.js";
+import { injectShieldToggle } from "./prompt.js";
+import { injectShieldSpFields } from "./sheet.js";
 
 const SYS = "cyberpunk-red-core";
 
@@ -10,6 +12,26 @@ Hooks.on("preUpdateItem", (item, changes) => {
   if (!armorProfile(item.name)?.firstCritNoDamage) return;
   const change = firstCritResetChange(item._source, changes, item.getFlag(MODULE_ID, "firstCritUsed"));
   if (change) foundry.utils.mergeObject(changes, foundry.utils.expandObject(change));
+});
+
+// "Has a shield" toggle in CPR's damage application prompt (starts off).
+Hooks.on("renderFormApplication", (app, html) => {
+  if (game.system.id !== SYS) return;
+  try {
+    injectShieldToggle(app, html);
+  } catch (e) {
+    console.warn(`${MODULE_ID} | could not add the shield toggle`, e);
+  }
+});
+
+// "Shield SP" and "Shield Ablation" rows on the CPR armor item sheet, for armor marked as a shield.
+Hooks.on("renderItemSheet", (app, html) => {
+  if (game.system.id !== SYS) return;
+  try {
+    injectShieldSpFields(app, html);
+  } catch (e) {
+    console.warn(`${MODULE_ID} | could not add the shield SP fields`, e);
+  }
 });
 
 Hooks.once("ready", async () => {

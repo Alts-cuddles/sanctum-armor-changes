@@ -1,7 +1,7 @@
 // Sanctum Armor Changes - wraps CPR 0.92.4's own damage path.
 // Dependencies are passed in so the same code runs in Foundry and in the Node tests.
 
-import { MODULE_ID, classifyAttack, planDamage } from "./rules.js";
+import { MODULE_ID, classifyAttack, planDamage, cprShieldStops, armorAblationFor, damagePenetrates, shieldSpOf } from "./rules.js";
 
 const TECH_FLAG_SCOPE = "world"; // Sanctum CPR Hooks "Has Tech Rebuild" -> flags.world.isTechWeapon
 
@@ -126,6 +126,8 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
   actorProto._applyDamage = async function sacApplyDamage(
     damage, bonusDamage, location, ablation, ammoVariety, ignoreArmorPercent, ignoreBelowSP, damageLethal, formData, ...rest
   ) {
+    // "Has a shield" toggle from the damage prompt, read right away (the prompt's data object is reused for the next target).
+    const hasShield = formData?.hasShield === true;
     const call = (a) => origApply.call(this, ...a, ...rest);
     const original = [damage, bonusDamage, location, ablation, ammoVariety, ignoreArmorPercent, ignoreBelowSP, damageLethal, formData];
     if (location === "brain" || (location !== "head" && location !== "body") || typeof this.getEquippedArmors !== "function") {
@@ -134,10 +136,13 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
 
     let plan;
     let armors;
+    let shieldCarrier = null; // shield armor standing in as the worn armor when the target wears none
+    let shieldAblation = null; // { item, loc, amount } to ablate on the shield after CPR has applied the hit
     try {
       const ctx = findContext(damage, ablation, ammoVariety, ignoreArmorPercent);
       const attack = classifyAttack(ctx?.info ?? null, ammoVariety || "", ctx?.title ?? "");
       armors = this.getEquippedArmors(location);
+      const shields = this.getEquippedArmors("shield");
       const armorData = [];
       for (const a of armors) {
         armorData.push({
@@ -147,17 +152,48 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
           firstCritUsed: !!a.getFlag?.(MODULE_ID, "firstCritUsed"),
         });
       }
-      const shields = this.getEquippedArmors("shield");
       const shield = shields.length
         ? { hp: Math.max(...shields.map((s) => Number(s.system?.shieldHitPoints?.value) || 0)) }
         : null;
-      plan = planDamage({
-        armors: armorData,
-        attack,
-        args: { damage, bonusDamage, ablation, ammoVariety, ignoreArmorPercent, ignoreBelowSP },
-        shield,
-        useShield: !!formData?.useShield,
-      });
+      const args = { damage, bonusDamage, ablation, ammoVariety, ignoreArmorPercent, ignoreBelowSP };
+      const useShield = !!formData?.useShield;
+
+      // "Has a shield": SP of the highest-SP equipped shield (CPR's armor "shield" marker, system.isShield).
+      // Shield SP is the item's body SP (one value for head and body hits; head SP as fallback for head hits).
+      // An armor that is also worn at this location is already counted as worn armor, so it is not counted again.
+      let shieldSp = 0;
+      let shieldItem = null;
+      let shieldLoc = "body";
+      if (hasShield && !cprShieldStops({ args, shield, useShield })) {
+        for (const s of shields) {
+          if (armors.some((a) => a.id === s.id)) continue;
+          const r = await shieldSpOf(s, location, (item, loc, withAbl) => origCalc.call(ActorUtils, item, loc, withAbl));
+          if (r.sp > shieldSp) { shieldSp = r.sp; shieldItem = s; shieldLoc = r.loc; }
+        }
+      }
+
+      plan = planDamage({ armors: armorData, attack, args, shield, useShield, shieldSp: armors.length ? shieldSp : 0 });
+      if (shieldSp > 0 && armors.length === 0) {
+        // No worn armor at this location: CPR reads the shield armor as the only armor for its SP lookup (see below).
+        shieldCarrier = { item: shieldItem, loc: shieldLoc, sp: shieldSp };
+        plan.notes.push(`Shield: ${shieldItem.name} gives ${shieldSp} SP (no worn armor)`);
+      }
+
+      // Shield ablation: only when the shield SP was used, and only if the damage gets through the combined SP
+      // (CPR ablates armor only when the damage penetrates). The shield follows its own name-matched Armor Changes rule.
+      if (shieldSp > 0 && shieldItem) {
+        const cardAblation = Number(args.ablation) || 0;
+        let penetrates;
+        if (armors.length) {
+          penetrates = plan.penetrates ?? damagePenetrates({
+            sp: plan.governing?.effectiveSp ?? 0, damage, ignoreArmorPercent: plan.ignoreArmorPercent, ignoreBelowSP,
+          });
+        } else {
+          penetrates = damagePenetrates({ sp: shieldSp, damage, ignoreArmorPercent: plan.ignoreArmorPercent, ignoreBelowSP });
+        }
+        const amount = penetrates ? armorAblationFor(shieldItem.name, attack, cardAblation) : 0;
+        if (amount > 0) shieldAblation = { item: shieldItem, loc: shieldLoc, amount };
+      }
     } catch (e) {
       log.error?.(`${MODULE_ID} | rule check failed, applying CPR damage unchanged`, e);
       return call(original);
@@ -199,12 +235,46 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
       };
     }
 
+    // No worn armor + shield toggle: for CPR's first armor lookup at this location only, hand it the shield armor (with the shield SP copied
+    // into the hit location, so a shield whose SP is stored in body also counts for head hits).
+    let restoreEquipped = null;
+    let restoreCarrierSp = null;
+    if (shieldCarrier) {
+      const carrier = shieldCarrier.item;
+      if (shieldCarrier.loc !== location) {
+        // present the body SP/ablation as the hit location's SP (in memory only, CPR reads it synchronously)
+        const hadLoc = Object.prototype.hasOwnProperty.call(carrier.system, `${location}Location`);
+        const origLoc = carrier.system[`${location}Location`];
+        carrier.system[`${location}Location`] = { ...carrier.system[`${shieldCarrier.loc}Location`] };
+        restoreCarrierSp = () => {
+          if (hadLoc) carrier.system[`${location}Location`] = origLoc;
+          else delete carrier.system[`${location}Location`];
+        };
+      }
+      const hadOwn = Object.prototype.hasOwnProperty.call(this, "getEquippedArmors");
+      const origEquipped = this.getEquippedArmors;
+      let handedOut = false;
+      this.getEquippedArmors = function sacGetEquippedArmors(loc, ...more) {
+        if (!handedOut && loc === location) { handedOut = true; return [carrier]; }
+        return origEquipped.call(this, loc, ...more);
+      };
+      restoreEquipped = () => {
+        if (hadOwn) this.getEquippedArmors = origEquipped;
+        else delete this.getEquippedArmors;
+      };
+      // nothing is worn, so nothing worn ablates; the shield ablates below, under its own rule
+      plan.ablation = 0;
+    }
+
+    let result;
     try {
-      return await call([
+      result = await call([
         damage, plan.bonusDamage, location, plan.ablation, ammoVariety, plan.ignoreArmorPercent, ignoreBelowSP, damageLethal, fd,
       ]);
     } finally {
       restore?.();
+      restoreEquipped?.();
+      restoreCarrierSp?.();
       for (const a of boosted) {
         const entry = state.boosts.get(a);
         if (!entry) continue;
@@ -213,6 +283,16 @@ export function install({ actorProto, ActorUtils, Chat, resolveActor, getMessage
         if (!Object.keys(entry).length) state.boosts.delete(a);
       }
     }
+
+    // Ablate the shield once, after CPR applied the hit (CPR's own ablation of the worn armor is untouched).
+    if (shieldAblation) {
+      try {
+        await ablateShield(shieldAblation.item, shieldAblation.loc, shieldAblation.amount, origCalc, ActorUtils);
+      } catch (e) {
+        log.warn?.(`${MODULE_ID} | could not ablate the shield`, e);
+      }
+    }
+    return result;
   };
 
   return {
@@ -254,4 +334,19 @@ export function firstCritResetChange(itemSource, changes, flagUsed) {
   }
   if (touched && wasAblated && allZero) return { [`flags.${MODULE_ID}.firstCritUsed`]: false };
   return null;
+}
+
+/**
+ * Ablate a shield's stored SP (body by default) by `amount`, the way CPR ablates armor: clamped so the current SP never
+ * goes below 0 (ablation never above the SP, including upgrades).
+ * @returns {Promise<number>} ablation actually applied
+ */
+export async function ablateShield(item, loc, amount, calcSp, ActorUtils) {
+  const key = `${loc}Location`;
+  const before = Number(item.system?.[key]?.ablation) || 0;
+  const maxSp = Number(await calcSp.call(ActorUtils, item, loc, false)) || 0;
+  const after = Math.min(before + amount, maxSp);
+  if (after <= before) return 0;
+  await item.update({ [`system.${key}.ablation`]: after });
+  return after - before;
 }

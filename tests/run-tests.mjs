@@ -91,14 +91,17 @@ class TestActor extends BaseActor {
 }
 
 let nextId = 0;
-function armor(name, { body = 0, head = 0, bodyAbl = 0, headAbl = 0, shieldHp = 0 } = {}) {
+// `shield` marks the armor with CPR's own shield marker (system.isShield): { hp, body, head } = shield HP and the SP stored on the item.
+function armor(name, { body = 0, head = 0, bodyAbl = 0, headAbl = 0, shieldHp = 0, shield = null, equipped = true } = {}) {
   const flags = {};
+  if (shield) { shieldHp = shield.hp ?? 10; body = shield.body ?? 0; head = shield.head ?? 0; }
   const it = {
     id: `a${nextId += 1}`, name, type: "armor", flags,
-    system: { equipped: "equipped", isBodyLocation: body > 0, isHeadLocation: head > 0, isShield: shieldHp > 0,
+    system: { equipped: equipped ? "equipped" : "owned", isBodyLocation: !shield && body > 0, isHeadLocation: !shield && head > 0, isShield: shieldHp > 0,
       bodyLocation: { sp: body, ablation: bodyAbl }, headLocation: { sp: head, ablation: headAbl },
       shieldHitPoints: { value: shieldHp, max: shieldHp }, penalty: 0 },
     getTotalUpgradeValues: () => ({ type: "modifier", value: 0 }),
+    update: async (data) => { for (const [k, v] of Object.entries(data)) setPath(it, k, v); return it; },
     getFlag: (s, k) => flags[s]?.[k],
     setFlag: async (s, k, v) => { (flags[s] ??= {})[k] = v; return it; },
   };
@@ -462,6 +465,161 @@ await test("Works under an outer techpower-style wrap (bonus 5->10) and Heavy Me
     const f = armor("Flak (Body)", { body: 15 }); const t2 = new TestActor("t31", [f]);
     c = await hit(t2, { ...GRENADE, total: 28 }); assert.equal(c.hpReduction, 3);
   } finally { BaseActor.prototype._applyDamage = inner; }
+});
+
+// ---- "Has a shield" toggle (armor marked with CPR's built-in system.isShield) -------------------
+const SHIELD_OFF = { useShield: false };
+const SHIELD_ON = { useShield: false, hasShield: true };
+await test("shield: toggle off by default (flag absent) adds no SP, even with an equipped shield", async () => {
+  const fresh = (n) => new TestActor(n, [armor("Kevlar (Body)", { body: 10 }), armor("Riot Shield", { shield: { body: 5, head: 5 } })]);
+  let c = await hit(fresh("sh1"), { ...PISTOL, total: 16 }, { formData: SHIELD_OFF }); assert.equal(c.hpReduction, 6);
+  c = await hit(fresh("sh1b"), { ...PISTOL, total: 16 }, { formData: { useShield: false, hasShield: false } }); assert.equal(c.hpReduction, 6);
+  // Ctrl-click path: CPR's default prompt data, which has no hasShield
+  c = await hit(fresh("sh1c"), { ...PISTOL, total: 16 }, { formData: { useShield: false, damageReductionRole: true } }); assert.equal(c.hpReduction, 6);
+});
+await test("shield: toggle on adds the shield's SP; penetrating hit ablates both the worn armor and the shield", async () => {
+  const a = armor("Kevlar (Body)", { body: 10 }); const s = armor("Riot Shield", { shield: { body: 5, head: 5 } });
+  const t = new TestActor("sh2", [a, s]);
+  const c = await hit(t, { ...PISTOL, total: 16 }, { formData: SHIELD_ON });
+  assert.equal(c.hpReduction, 1); // 16 - (10 + 5)
+  assert.equal(bodyAbl(a), 1); assert.equal(bodyAbl(s), 1); assert.equal(s.system.shieldHitPoints.value, 10);
+  const a2 = armor("Kevlar (Body)", { body: 10 }); const s2 = armor("Riot Shield", { shield: { body: 5 } });
+  const c2 = await hit(new TestActor("sh2b", [a2, s2]), { ...PISTOL, total: 15 }, { formData: SHIELD_ON });
+  assert.equal(c2.hpReduction, 0); // 15 <= 15: stopped
+  assert.equal(bodyAbl(a2), 0); assert.equal(bodyAbl(s2), 0); // not penetrated: nothing ablates
+  assert.equal(handle.state.boosts.size, 0, "boost cleaned up");
+});
+await test("shield: several equipped shields use the highest SP", async () => {
+  const a = armor("Kevlar (Body)", { body: 10 });
+  const s1 = armor("Buckler", { shield: { body: 5 } }); const s2 = armor("Riot Shield", { shield: { body: 8 } });
+  const t = new TestActor("sh3", [a, s1, s2]);
+  const c = await hit(t, { ...PISTOL, total: 20 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 2); // 20 - 18
+});
+await test("shield: toggle on with no equipped shield adds nothing (none owned, or owned but not equipped)", async () => {
+  const a = armor("Kevlar (Body)", { body: 10 });
+  const t = new TestActor("sh4", [a]);
+  let c = await hit(t, { ...PISTOL, total: 16 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 6);
+  const s = armor("Riot Shield", { shield: { body: 5 }, equipped: false });
+  const t2 = new TestActor("sh4b", [armor("Kevlar (Body)", { body: 10 }), s]);
+  c = await hit(t2, { ...PISTOL, total: 16 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 6);
+});
+await test("shield: armor not marked as a shield is never added", async () => {
+  const a = armor("Kevlar (Body)", { body: 10 }); const b = armor("Light Armorjack (Body)", { body: 7 });
+  const t = new TestActor("sh5", [a, b]);
+  const c = await hit(t, { ...PISTOL, total: 16 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 6);
+});
+await test("shield: toggle on with no worn armor uses the shield's SP, shield ablates on penetration, CPR lookup restored", async () => {
+  const s = armor("Riot Shield", { shield: { body: 5, head: 5 } });
+  const t = new TestActor("sh6", [s]);
+  const c = await hit(t, { ...PISTOL, total: 8 }, { formData: SHIELD_ON });
+  assert.equal(c.hpReduction, 3); assert.equal(bodyAbl(s), 1); assert.equal(s.system.shieldHitPoints.value, 10);
+  assert.equal(c.ablation, 0);
+  assert.ok(!Object.prototype.hasOwnProperty.call(t, "getEquippedArmors"), "instance override removed");
+  assert.equal(t.getEquippedArmors("body").length, 0);
+  const off = await hit(t, { ...PISTOL, total: 8 }, { formData: SHIELD_OFF }); assert.equal(off.hpReduction, 8);
+});
+await test("shield: one Shield SP (body value) for head and body hits; head SP only as fallback for head hits when body is empty", async () => {
+  const a = armor("Kevlar (Head)", { head: 10 }); const s = armor("Riot Shield", { shield: { body: 3, head: 4 } });
+  const t = new TestActor("sh7", [a, s]);
+  const c = await hit(t, { ...PISTOL, total: 16, aimed: true }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 6); // 2 * (16 - 13)
+  const a2 = armor("Kevlar (Head)", { head: 10 }); const s2 = armor("Riot Shield", { shield: { body: 0, head: 4 } });
+  const c2 = await hit(new TestActor("sh7b", [a2, s2]), { ...PISTOL, total: 16, aimed: true }, { formData: SHIELD_ON }); assert.equal(c2.hpReduction, 4); // 2 * (16 - 14)
+  const a3 = armor("Kevlar (Body)", { body: 10 }); const s3 = armor("Riot Shield", { shield: { body: 0, head: 4 } });
+  const c3 = await hit(new TestActor("sh7c", [a3, s3]), { ...PISTOL, total: 16 }, { formData: SHIELD_ON }); assert.equal(c3.hpReduction, 6); // body hit: no fallback
+});
+await test("shield: armor that is both worn at the location and marked as a shield is not counted twice", async () => {
+  const w = armor("Odd Shield Armor", { body: 10 }); w.system.isShield = true;
+  const t = new TestActor("sh8", [w]);
+  const c = await hit(t, { ...PISTOL, total: 16 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 6);
+});
+await test("shield: existing armor rules unchanged with the toggle on (Heavy Armorjack ablation, Flak +10, half armor)", async () => {
+  const s = armor("Riot Shield", { shield: { body: 3 } });
+  const h = armor("Heavy Armorjack (Body)", { body: 13 }); const t = new TestActor("sh9", [h, s]);
+  let c = await hit(t, { ...PISTOL, total: 20 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 4); assert.equal(bodyAbl(h), 0); // basic pistol: no ablation
+  c = await hit(t, { ...AP, total: 20, ablation: 2 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 5); assert.equal(bodyAbl(h), 2); assert.equal(bodyAbl(s), 3); // AP: ablates both; SP now (13-2)+2
+  const f = armor("Flak (Body)", { body: 15 }); const s2 = armor("Riot Shield", { shield: { body: 3 } }); const t2 = new TestActor("sh9b", [f, s2]);
+  c = await hit(t2, { ...GRENADE, total: 30 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 2); // 15 + 10 + 3 = 28
+  const l = armor("Light Metalgear (Body)", { body: 12 }); const s3 = armor("Riot Shield", { shield: { body: 3 } }); const t3 = new TestActor("sh9c", [l, s3]);
+  c = await hit(t3, { ...PISTOL, total: 20 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 4); // 20 - 15 = 5, minus 1
+  const k = armor("Kevlar (Body)", { body: 10 }); const s4 = armor("Riot Shield", { shield: { body: 4 } }); const t4 = new TestActor("sh9d", [k, s4]);
+  c = await hit(t4, { ...KATANA, total: 20 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 13); // half of (10 + 4) = 7; 20 - 7
+});
+await test("shield: CPR's own shield HP step wins when it stops the hit (no double apply); SP only counts when it does not", async () => {
+  const a = armor("Kevlar (Body)", { body: 10 }); const s = armor("Riot Shield", { shield: { hp: 10, body: 5 } });
+  const t = new TestActor("sh10", [a, s]);
+  let c = await hit(t, { ...PISTOL, total: 16 }, { formData: { useShield: true, hasShield: true } });
+  assert.equal(c.hpReduction, 0); assert.equal(c.shieldAblation, 10); assert.equal(s.system.shieldHitPoints.value, 0); assert.equal(bodyAbl(a), 0);
+  // shield HP now 0: CPR's shield step no longer stops the hit, so the SP from the toggle applies
+  c = await hit(t, { ...PISTOL, total: 16 }, { formData: { useShield: true, hasShield: true } });
+  assert.equal(c.hpReduction, 1); assert.equal(c.shieldAblation, 0);
+  // CPR "use shield" off and toggle on: HP untouched, SP added
+  const s2 = armor("Riot Shield", { shield: { hp: 10, body: 5 } }); const t2 = new TestActor("sh10b", [armor("Kevlar (Body)", { body: 10 }), s2]);
+  c = await hit(t2, { ...PISTOL, total: 16 }, { formData: SHIELD_ON }); assert.equal(c.hpReduction, 1); assert.equal(s2.system.shieldHitPoints.value, 10);
+});
+
+// ---- shield ablation ----------------------------------------------------------------------------------
+await test("shield ablation: toggle off never ablates the shield", async () => {
+  const a = armor("Kevlar (Body)", { body: 10 }); const s = armor("Riot Shield", { shield: { body: 5 } });
+  const c = await hit(new TestActor("sa1", [a, s]), { ...PISTOL, total: 20 }, { formData: SHIELD_OFF });
+  assert.equal(c.hpReduction, 10); assert.equal(bodyAbl(a), 1); assert.equal(bodyAbl(s), 0);
+});
+await test("shield ablation: not penetrated (damage <= combined SP) ablates neither; penetrated ablates both, once", async () => {
+  const a = armor("Kevlar (Body)", { body: 10 }); const s = armor("Riot Shield", { shield: { body: 5 } });
+  const t = new TestActor("sa2", [a, s]);
+  await hit(t, { ...PISTOL, total: 15 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(a), 0); assert.equal(bodyAbl(s), 0);
+  await hit(t, { ...PISTOL, total: 16 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(a), 1); assert.equal(bodyAbl(s), 1);
+});
+await test("shield ablation: shield follows its own name-matched rule (Heavy Armorjack shield: basic pistol no, AP yes); worn armor its own", async () => {
+  const k = armor("Kevlar (Body)", { body: 10 }); const s = armor("Heavy Armorjack Shield", { shield: { body: 5 } });
+  const t = new TestActor("sa3", [k, s]);
+  await hit(t, { ...PISTOL, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(k), 1); assert.equal(bodyAbl(s), 0); // worn Kevlar: normal CPR; shield: Heavy Armorjack rule, basic ammo
+  await hit(t, { ...AP, total: 20, ablation: 2 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(k), 3); assert.equal(bodyAbl(s), 2); // AP: shield ablates too (worn Kevlar 1 + 2)
+  const h = armor("Heavy Armorjack (Body)", { body: 13 }); const s2 = armor("Riot Shield", { shield: { body: 5 } });
+  await hit(new TestActor("sa3b", [h, s2]), { ...PISTOL, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(h), 0); assert.equal(bodyAbl(s2), 1); // worn Heavy Armorjack rule; plain shield: normal CPR
+});
+await test("shield ablation: never below 0 current SP (ablation capped at the shield SP), already-ablated shield", async () => {
+  const s = armor("Riot Shield", { shield: { body: 5 } }); s.system.bodyLocation.ablation = 3; // current SP 2
+  const a = armor("Kevlar (Body)", { body: 10 });
+  const c = await hit(new TestActor("sa4", [a, s]), { ...PISTOL, total: 20, ablation: 5 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(s), 5); assert.equal(c.hpReduction, 8); // 20 - (10 + 2)
+  const s2 = armor("Riot Shield", { shield: { body: 5 } }); s2.system.bodyLocation.ablation = 5; // current SP 0: adds nothing
+  const c2 = await hit(new TestActor("sa4b", [armor("Kevlar (Body)", { body: 10 }), s2]), { ...PISTOL, total: 20 }, { formData: SHIELD_ON });
+  assert.equal(c2.hpReduction, 10); assert.equal(bodyAbl(s2), 5);
+});
+await test("shield ablation: no worn armor, shield ablates when penetrated, not when stopped", async () => {
+  const s = armor("Riot Shield", { shield: { body: 5 } });
+  await hit(new TestActor("sa5", [s]), { ...PISTOL, total: 5 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(s), 0);
+  const s2 = armor("Riot Shield", { shield: { body: 5 } });
+  await hit(new TestActor("sa5b", [s2]), { ...PISTOL, total: 6 }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(s2), 1);
+});
+await test("shield ablation: head hit ablates the body-stored shield ablation; head-only fallback ablates head storage", async () => {
+  const s = armor("Riot Shield", { shield: { body: 3, head: 3 } });
+  await hit(new TestActor("sa6", [armor("Kevlar (Head)", { head: 5 }), s]), { ...PISTOL, total: 16, aimed: true }, { formData: SHIELD_ON });
+  assert.equal(bodyAbl(s), 1); assert.equal(s.system.headLocation.ablation, 0);
+  const s2 = armor("Riot Shield", { shield: { body: 0, head: 3 } });
+  await hit(new TestActor("sa6b", [armor("Kevlar (Head)", { head: 5 }), s2]), { ...PISTOL, total: 16, aimed: true }, { formData: SHIELD_ON });
+  assert.equal(s2.system.headLocation.ablation, 1); assert.equal(bodyAbl(s2), 0);
+});
+await test("shield ablation: CPR Interpose Shield stopping the hit means no shield SP used, so no shield SP ablation", async () => {
+  const s = armor("Riot Shield", { shield: { hp: 10, body: 5 } }); const a = armor("Kevlar (Body)", { body: 10 });
+  await hit(new TestActor("sa7", [a, s]), { ...PISTOL, total: 20 }, { formData: { useShield: true, hasShield: true } });
+  assert.equal(bodyAbl(s), 0); assert.equal(bodyAbl(a), 0);
+});
+
+await test("shield: body SP ablated down to 0 stays 0 on head hits (no head fallback); toggle off: shield never ablates even when penetrated", async () => {
+  const s = armor("Riot Shield", { shield: { body: 5, head: 4 } }); s.system.bodyLocation.ablation = 5;
+  const c = await hit(new TestActor("sh11", [armor("Kevlar (Head)", { head: 10 }), s]), { ...PISTOL, total: 16, aimed: true }, { formData: SHIELD_ON });
+  assert.equal(c.hpReduction, 12); // 2 * (16 - 10)
+  const s2 = armor("Riot Shield", { shield: { body: 5 } });
+  await hit(new TestActor("sh11b", [s2]), { ...PISTOL, total: 20 }, { formData: SHIELD_OFF });
+  assert.equal(bodyAbl(s2), 0);
 });
 
 let failed = 0;

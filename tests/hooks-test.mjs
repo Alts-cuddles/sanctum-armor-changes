@@ -11,6 +11,8 @@ await import("../scripts/main.js");
 let n = 0;
 const check = (cond, msg) => { assert.ok(cond, msg); n += 1; };
 
+check(typeof hooks.renderFormApplication === "function", "shield toggle render hook registered");
+check(typeof hooks.renderItemSheet === "function", "shield SP sheet hook registered");
 check(!hooks.preCreateItem, "no price hook on create");
 
 const hm = { name: "Heavy Metalgear", type: "armor", _source: { system: { headLocation: { ablation: 0 }, bodyLocation: { ablation: 3 } } },

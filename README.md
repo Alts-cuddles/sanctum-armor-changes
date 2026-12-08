@@ -2,7 +2,7 @@
 
 Foundry v12 (12.343) + Cyberpunk RED Core 0.92.4. Private Sanctum house rules for heavy armor.
 Everything runs inside CPR's normal damage flow: roll damage as usual, then the GM applies it from
-CPR's damage card. No settings, no UI.
+CPR's damage card. No settings. The only UI is the "Has a shield" toggle below.
 
 ## Rules
 | Armor (item name) | Rule |
@@ -35,8 +35,32 @@ Plain "Armorjack" (e.g. Light Armorjack) matches nothing.
 
 The armor that counts is the one CPR uses: the highest current SP at the hit location (head or body).
 
+## Has a shield (1.0.5)
+Uses CPR's own armor shield marker: on an armor item's settings, turn on **Is a shield** (`system.isShield`; CPR only
+shows that checkbox while the armor's Head and Body location are both off). CPR hides the SP fields on a shield, so the
+module adds two rows under CPR's shield HP rows on the armor item sheet, **Shield SP** and **Shield Ablation**. They are
+stored in the item's existing body SP/ablation (`system.bodyLocation.sp` / `.ablation`) and saved with the normal
+`item.update`. That one Shield SP is used for both head and body hits. Only if the body SP was never set (0, no ablation)
+and the hit is to the head, the head SP is used instead. You can turn the locations off and mark the shield first, then
+set the Shield SP.
+
+When the GM applies damage from the damage card, CPR's prompt gets a **Has a shield** checkbox under "Interpose Shield".
+It always starts **off** (and Ctrl-click, which skips the prompt, never adds it). When on, the highest SP among the
+target's equipped shields is added to the SP that CPR uses; with no equipped shield, nothing is added.
+Half-armor (melee/Tech) still halves the combined SP, shield included.
+
+Shield ablation: the shield ablates only when its SP was used **and** the damage got through the combined SP, which is
+when CPR ablates armor. The worn armor ablates exactly as before, so on a penetrating hit both can ablate. The shield
+follows its own name-matched Armor Changes rule if it has one, otherwise normal CPR ablation, and its current SP never
+goes below 0. CPR's own shield HP step ("Interpose Shield") is untouched: if it stops the hit, no SP is added and the
+shield SP does not ablate.
+
 ## Install
 Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and enable it in the world.
 
 ## Tests
-`node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study) and `node tests/hooks-test.mjs`.
+`node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study), `node tests/hooks-test.mjs`, `node tests/prompt-test.mjs` and `node tests/sheet-test.mjs`.
+
+## Changelog
+- 1.0.5: "Has a shield" toggle on CPR's damage prompt; adds the SP of an equipped shield armor (CPR's `system.isShield`). Shield SP/Ablation fields on the armor sheet for shields; the shield ablates on penetrating hits.
+- 1.0.4: armor names match anywhere in the item name, most specific first.
