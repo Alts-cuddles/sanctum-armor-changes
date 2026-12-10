@@ -1,4 +1,5 @@
 // Node simulation of CPR 0.92.4's damage-card path with the module installed.
+// CPR_SRC=<cpr 0.93 src/modules> runs the same checks against CPR 0.93's damage code.
 // The CPR methods used here (_applyDamage, _ablateArmor, getEquippedArmors, calculateArmorSP,
 // damageApplication) are extracted verbatim from the 0.92.4 source; only Foundry/IO is stubbed.
 import fs from "node:fs";
@@ -45,13 +46,17 @@ const SystemUtils = {
   getUserTargetedOrSelected: () => [],
 };
 const CPRDialog = { showDialog: async (data) => data };
+// CPR 0.93 replaced CPRDialog.showDialog with cprFormPrompt({ data, title, template }) (DialogV2); both resolve to the data.
+const cprFormPrompt = ({ data }) => CPRDialog.showDialog(data);
 const LOGGER = { debug() {} };
 const messages = new Map();
+// CPR 0.93's _ablateArmor reads armor values with foundry.utils.getProperty
+globalThis.foundry ??= { utils: { getProperty: (o, p) => p.split(".").reduce((x, k) => (x == null ? undefined : x[k]), o) } };
 globalThis.game = { system: { id: "cyberpunk-red-core" }, actors: { tokens: {}, find: (fn) => actorsList.find(fn) } };
 const actorsList = [];
 
 const CPRActorUtils = new Function(`return class CPRActorUtils { ${calcSrc} }`)();
-const CPRChat = new Function("SystemUtils", "CPRDialog", "LOGGER", `return class CPRChat {
+const CPRChat = new Function("SystemUtils", "CPRDialog", "LOGGER", "cprFormPrompt", `return class CPRChat {
   static RenderDamageApplicationCard(d) { this._cards.push(d); return Promise.resolve(); }
   static RenderRollCard(roll) {
     const id = "m" + (this._n = (this._n || 0) + 1);
@@ -62,7 +67,7 @@ const CPRChat = new Function("SystemUtils", "CPRDialog", "LOGGER", `return class
     return Promise.resolve(msg);
   }
   ${damageAppSrc}
-}`)(SystemUtils, CPRDialog, LOGGER);
+}`)(SystemUtils, CPRDialog, LOGGER, cprFormPrompt);
 CPRChat._cards = cards;
 CPRChat._messages = messages;
 
@@ -85,7 +90,12 @@ class TestActor extends BaseActor {
   get itemTypes() { return { armor: this.items.filter((i) => i.type === "armor"), role: [] }; }
   async update(data) { for (const [k, v] of Object.entries(data)) setPath(this, k, v); this.prepare(); return this; }
   async updateEmbeddedDocuments(_t, list) {
-    for (const u of list) { const it = this.items.find((i) => i.id === u._id); if (u.system && u.system !== it.system) Object.assign(it.system, u.system); }
+    for (const u of list) {
+      const it = this.items.find((i) => i.id === u._id);
+      if (u.system && u.system !== it.system) Object.assign(it.system, u.system);
+      // CPR 0.93's _ablateArmor sends flat paths ({ _id, "system.bodyLocation.ablation": n })
+      for (const [k, v] of Object.entries(u)) if (k.startsWith("system.")) setPath(it, k, v);
+    }
     this.prepare();
   }
 }

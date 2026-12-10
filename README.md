@@ -109,9 +109,10 @@ effect doesn't count, so disabling it switches these rules off for that armor):
 Unzip `sanctum-armor-changes.zip` into `Data/modules/sanctum-armor-changes/` and enable it in the world.
 
 ## Tests
-`node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study), `node tests/hooks-test.mjs`, `node tests/prompt-test.mjs`, `node tests/sheet-test.mjs` and `node tests/acpa-test.mjs`.
+`node tests/run-tests.mjs` (uses CPR 0.92.4 source from /workspace/cpr-study), `node tests/hooks-test.mjs`, `node tests/prompt-test.mjs`, `node tests/sheet-test.mjs` and `node tests/acpa-test.mjs`. `CPR_SRC=<CPR 0.93 src/modules> node tests/run-tests.mjs` runs the damage checks against CPR 0.93. `JSDOM_NODE_MODULES=<folder with jsdom> node tests/v13-test.mjs` checks the Foundry V13 / CPR 0.93 shield toggle and sheet rows.
 
 ## Changelog
+- 1.0.7: works on Foundry V12 with CPR 0.92.4 and Foundry V13 with CPR 0.93. On 0.93 the "Has a shield" toggle is added to CPR's new damage prompt (DialogV2) and the Shield SP/Ablation rows to the new armor sheet (ItemSheetV2). Rules unchanged; V12 unchanged.
 - 1.0.6 (also): armor with an Active Effect named "ACPA" is never halved by martial arts, and its wearer can't roll Critical Injuries from the sheet (critical bonus damage stays). Name-only ACPAs get the shell rules only.
 - 1.0.6: SOF-45 ACPAs use the rules of their ACPA Shell. Charged Tech shots ignore the shield SP but still ablate the shield. The shield ablates when the damage beats the shield's own SP, even if the combined SP is not beaten (no damage, armor not ablated). Both ablate only when the combined SP is beaten.
 - 1.0.5: "Has a shield" toggle on CPR's damage prompt; adds the SP of an equipped shield armor (CPR's `system.isShield`). Shield SP/Ablation fields on the armor sheet for shields; the shield ablates on penetrating hits.

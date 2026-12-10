@@ -1,8 +1,8 @@
-// Sanctum Armor Changes - Foundry v12 / Cyberpunk RED Core 0.92.4
+// Sanctum Armor Changes - Foundry V12 / Cyberpunk RED Core 0.92.4 and Foundry V13 / Cyberpunk RED Core 0.93
 import { MODULE_ID, armorProfile } from "./rules.js";
 import { install, firstCritResetChange } from "./damage.js";
 import { installCritBlock } from "./crit.js";
-import { injectShieldToggle } from "./prompt.js";
+import { injectShieldToggle, injectShieldToggleV2 } from "./prompt.js";
 import { injectShieldSpFields } from "./sheet.js";
 
 const SYS = "cyberpunk-red-core";
@@ -25,11 +25,31 @@ Hooks.on("renderFormApplication", (app, html) => {
   }
 });
 
+// CPR 0.93 (V13): the damage application prompt is a DialogV2.
+Hooks.on("renderDialogV2", (app, element) => {
+  if (game.system.id !== SYS) return;
+  try {
+    injectShieldToggleV2(app, element);
+  } catch (e) {
+    console.warn(`${MODULE_ID} | could not add the shield toggle`, e);
+  }
+});
+
 // "Shield SP" and "Shield Ablation" rows on the CPR armor item sheet, for armor marked as a shield.
 Hooks.on("renderItemSheet", (app, html) => {
   if (game.system.id !== SYS) return;
   try {
     injectShieldSpFields(app, html);
+  } catch (e) {
+    console.warn(`${MODULE_ID} | could not add the shield SP fields`, e);
+  }
+});
+
+// CPR 0.93 (V13): the item sheet is an ItemSheetV2.
+Hooks.on("renderItemSheetV2", (app, element) => {
+  if (game.system.id !== SYS) return;
+  try {
+    injectShieldSpFields(app, element);
   } catch (e) {
     console.warn(`${MODULE_ID} | could not add the shield SP fields`, e);
   }

@@ -25,8 +25,23 @@ const row = (cls, label, path, value, editable) =>
  */
 export function injectShieldSpFields(app, html) {
   const item = app?.item ?? app?.object;
-  if (!isArmorSheet(app) || !html?.find) return false;
+  if (!isArmorSheet(app)) return false;
   if (item.system?.isShield !== true) return false;
+  // Foundry V12 / CPR 0.92.4: jQuery from renderItemSheet (unchanged).
+  if (html?.find) return injectJQuery(app, item, html);
+  // Foundry V13 / CPR 0.93: HTMLElement from renderItemSheetV2.
+  if (html?.querySelector) return injectElement(app, item, html);
+  return false;
+}
+
+const savePath = async (item, el) => {
+  const path = el?.dataset?.sacPath ?? el?.getAttribute?.("data-sac-path");
+  if (path !== "system.bodyLocation.sp" && path !== "system.bodyLocation.ablation") return;
+  const n = Math.max(0, Math.floor(Number(el.value) || 0));
+  await item.update({ [path]: n });
+};
+
+function injectJQuery(app, item, html) {
   if (html.find(`.${CLS}`).length) return false;
   const anchor = html.find('input[name="system.shieldHitPoints.value"]').closest("li");
   if (!anchor.length) return false;
@@ -38,12 +53,31 @@ export function injectShieldSpFields(app, html) {
   );
   if (editable) {
     html.find(`.${CLS}-input`).change(async (event) => {
-      const el = event.currentTarget ?? event.target;
-      const path = el?.dataset?.sacPath ?? el?.getAttribute?.("data-sac-path");
-      if (path !== "system.bodyLocation.sp" && path !== "system.bodyLocation.ablation") return;
-      const n = Math.max(0, Math.floor(Number(el.value) || 0));
-      await item.update({ [path]: n });
+      await savePath(item, event.currentTarget ?? event.target);
     });
+  }
+  return true;
+}
+
+function injectElement(app, item, root) {
+  if (root.querySelector(`.${CLS}`)) return false;
+  const anchor = root.querySelector('input[name="system.shieldHitPoints.value"]')?.closest("li");
+  if (!anchor) return false;
+  const editable = app.isEditable !== false;
+  const body = item.system.bodyLocation ?? {};
+  anchor.insertAdjacentHTML(
+    "afterend",
+    row("sp", "Shield SP", "system.bodyLocation.sp", body.sp, editable) +
+      row("ablation", "Shield Ablation", "system.bodyLocation.ablation", body.ablation, editable)
+  );
+  if (editable) {
+    for (const input of root.querySelectorAll(`.${CLS}-input`)) {
+      input.addEventListener("change", async (event) => {
+        // These inputs have no name; keep the V2 sheet's submit-on-change from also firing for them.
+        event.stopPropagation();
+        await savePath(item, event.currentTarget ?? event.target);
+      });
+    }
   }
   return true;
 }
